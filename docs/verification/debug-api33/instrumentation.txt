@@ -1,0 +1,7 @@
+INSTRUMENTATION_RESULT: mock=Four loopback exchanges passed with synthetic packages
+INSTRUMENTATION_RESULT: result=PASS (53 checks)
+INSTRUMENTATION_CODE: -1
+
+INSTRUMENTATION_RESULT: mock=Four loopback exchanges passed with synthetic packages
+INSTRUMENTATION_RESULT: result=PASS (53 checks)
+INSTRUMENTATION_CODE: -1

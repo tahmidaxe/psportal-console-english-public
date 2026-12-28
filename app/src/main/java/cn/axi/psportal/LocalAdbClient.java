@@ -128,7 +128,7 @@ final class LocalAdbClient {
 
     static ShellResult runShellViaTls(Context context, int tlsPort, String shellCommand) {
         if (tlsPort <= 0) {
-            return new ShellResult(false, "", "无线 ADB 端口未就绪");
+            return new ShellResult(false, "", context.getString(R.string.no_port));
         }
         try {
             LocalAdbKeyStore ks = LocalAdbKeyStore.loadOrCreate(context);
@@ -158,13 +158,13 @@ final class LocalAdbClient {
                     in = new DataInputStream(ssl.getInputStream());
                     AdbPacket tlsCnxn = readPacket(in);
                     if (tlsCnxn.cmd != A_CNXN) {
-                        return new ShellResult(false, "", "TLS 握手后未收到 CNXN (cmd=0x" + Integer.toHexString(tlsCnxn.cmd) + ")");
+                        return new ShellResult(false, "", context.getString(R.string.no_cnxn, tlsCnxn.cmd));
                     }
                 } else if (firstReply.cmd == A_CNXN) {
                     out = plainOut;
                     in = plainIn;
                 } else {
-                    return new ShellResult(false, "", "本地无线 ADB 未授权或握手失败 (cmd=0x" + Integer.toHexString(firstReply.cmd) + ")");
+                    return new ShellResult(false, "", context.getString(R.string.no_handshake, firstReply.cmd));
                 }
 
                 int localId = 1;
@@ -237,17 +237,17 @@ final class LocalAdbClient {
 
     static ShellResult forceStopPackage(Context context, int tlsPort, String packageName) {
         if (!isSafePackageName(packageName)) {
-            return new ShellResult(false, "", "非法包名");
+            return new ShellResult(false, "", context.getString(R.string.invalid_package));
         }
         return runShellViaTls(context, tlsPort, "am force-stop " + packageName);
     }
 
     static ShellResult uninstallPackage(Context context, int tlsPort, String packageName) {
         if (!isSafePackageName(packageName)) {
-            return new ShellResult(false, "", "非法包名");
+            return new ShellResult(false, "", context.getString(R.string.invalid_package));
         }
         if (packageName.equals(context.getPackageName())) {
-            return new ShellResult(false, "", "不能卸载控制台自身");
+            return new ShellResult(false, "", context.getString(R.string.self_uninstall));
         }
         return runShellViaTls(context, tlsPort, "pm uninstall " + packageName);
     }

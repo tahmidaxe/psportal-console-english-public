@@ -1,0 +1,13 @@
+{
+  "serial": "emulator-5580",
+  "passed": true,
+  "checks": [
+    "Portal discovered the emulator wireless ADB port and listed the Moonlight release",
+    "Timeout changed from 5 to 10 minutes",
+    "All four timeout settings matched Android and the original timeout was restored",
+    "Stop removed the running process and refreshed the list",
+    "Uninstall confirmation identified the release and Cancel preserved it",
+    "Moonlight relaunched from the Portal grid and reappeared in the process list",
+    "Wireless debugging returned to off"
+  ]
+}

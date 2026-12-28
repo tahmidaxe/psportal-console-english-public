@@ -1,0 +1,2 @@
+fresh cn.axi.psportal PASS SHA-256 ca23c5e448f2e6fcfab0afd15f4377018e8705ad983a497f92d73a09bb66d3d5
+reinstall cn.axi.psportal PASS SHA-256 ca23c5e448f2e6fcfab0afd15f4377018e8705ad983a497f92d73a09bb66d3d5

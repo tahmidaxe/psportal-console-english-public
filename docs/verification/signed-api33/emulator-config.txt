@@ -1,0 +1,2 @@
+config: mcc310-mnc260-zh-rCN-ldltr-sw720dp-w1189dp-h696dp-xlarge-notlong-notround-nowidecg-lowdr-land-notnight-hdpi-finger-keysexposed-qwerty-navhidden-nonav-1784x1080-v33
+abi: x86_64

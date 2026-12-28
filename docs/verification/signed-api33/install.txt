@@ -1,0 +1,3 @@
+Fresh emulator SignedPortal, Android 13 API 33, x86_64
+Portal-Console-English-Release Performing Streamed Install Success
+ca23c5e448f2e6fcfab0afd15f4377018e8705ad983a497f92d73a09bb66d3d5  /data/app/~~a0UZSTzPWITD1YnHcDuOVA==/cn.axi.psportal-CIkjWAnh3V2M9DJkGyuHIQ==/base.apk

@@ -1,0 +1,2 @@
+12-27 15:13:30.302  5576  5576 I PortalHotkey: Launched PortalLauncherActivity
+    topResumedActivity=ActivityRecord{4593657 u0 cn.axi.psportal/.PortalLauncherActivity} t17}

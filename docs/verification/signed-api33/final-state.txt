@@ -1,0 +1,5 @@
+Android crash buffer lines = 0
+Android am_anr or am_crash events for the two apps = 0
+Wireless debugging = 0
+System locale = zh-CN
+Locales for com.limelight.unofficialA for user 0 are [en]

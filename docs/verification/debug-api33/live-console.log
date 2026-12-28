@@ -1,0 +1,12 @@
+['Status: ok', 'LaunchState: COLD', 'Activity: com.limelight.debug/com.limelight.PcView']
+['Status: ok', 'LaunchState: COLD', 'Activity: cn.axi.psportal/.PortalLauncherActivity']
+mDNS, real ADB over TLS, process list and English refresh count verified
+Stop confirmed
+['Warning: Activity not started, its current task has been brought to the front', 'Status: ok', 'LaunchState: HOT']
+Stop all confirmed
+Uninstall confirmed
+Performing Streamed Install
+
+Success
+['Status: ok', 'LaunchState: COLD', 'Activity: com.limelight.debug/com.limelight.PcView']
+English after reinstall confirmed

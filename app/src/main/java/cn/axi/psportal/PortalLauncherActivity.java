@@ -1,7 +1,9 @@
 package cn.axi.psportal;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
@@ -67,7 +69,7 @@ public final class PortalLauncherActivity extends Activity {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService adbExecutor = Executors.newSingleThreadExecutor();
-    private final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    private final SimpleDateFormat clockFormat = new SimpleDateFormat("HH:mm", Locale.US);
 
     private List<PortalSystemHelper.AppEntry> allUserApps = new ArrayList<>();
     private Set<String> runningPackages = new HashSet<>();
@@ -126,6 +128,15 @@ public final class PortalLauncherActivity extends Activity {
             mainHandler.postDelayed(this, STATUS_CLOCK_INTERVAL_MS);
         }
     };
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        // Use English plural rules and digits even when Android's system locale
+        // has no singular form. Keep the device's display and density settings.
+        Configuration english = new Configuration();
+        english.setLocale(Locale.ENGLISH);
+        super.attachBaseContext(base.createConfigurationContext(english));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -229,7 +240,7 @@ public final class PortalLauncherActivity extends Activity {
             return;
         }
         lastBackPressAtMs = now;
-        showBanner("再按一次返回 PS Portal 原生界面", false);
+        showBanner(getString(R.string.back_again), false);
     }
 
     private View buildRootView() {
@@ -259,7 +270,7 @@ public final class PortalLauncherActivity extends Activity {
         }
 
         TextView title = new TextView(this);
-        title.setText("Portal 控制台");
+        title.setText(getString(R.string.app_name));
         title.setTextColor(COLOR_TEXT_PRIMARY);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -294,7 +305,7 @@ public final class PortalLauncherActivity extends Activity {
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
 
-        wifiAdbBtn = createActionPill("无线ADB: --", COLOR_CARD, COLOR_CARD_FOCUSED);
+        wifiAdbBtn = createActionPill(getString(R.string.adb_state, "--"), COLOR_CARD, COLOR_CARD_FOCUSED);
         wifiAdbBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -303,7 +314,7 @@ public final class PortalLauncherActivity extends Activity {
         });
         toolbar.addView(wifiAdbBtn, pillMargins());
 
-        timeoutBtn = createActionPill("息屏: --", COLOR_CARD, COLOR_CARD_FOCUSED);
+        timeoutBtn = createActionPill(getString(R.string.timeout, "--"), COLOR_CARD, COLOR_CARD_FOCUSED);
         timeoutBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -312,7 +323,7 @@ public final class PortalLauncherActivity extends Activity {
         });
         toolbar.addView(timeoutBtn, pillMargins());
 
-        captiveBtn = createActionPill("联网校验: --", COLOR_CARD, COLOR_CARD_FOCUSED);
+        captiveBtn = createActionPill(getString(R.string.check_default), COLOR_CARD, COLOR_CARD_FOCUSED);
         captiveBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -321,7 +332,7 @@ public final class PortalLauncherActivity extends Activity {
         });
         toolbar.addView(captiveBtn, pillMargins());
 
-        TextView clearAllBtn = createActionPill("清理全部后台", COLOR_ACCENT_RED_BG, COLOR_ACCENT_RED_BG_FOCUSED);
+        TextView clearAllBtn = createActionPill(getString(R.string.stop_all), COLOR_ACCENT_RED_BG, COLOR_ACCENT_RED_BG_FOCUSED);
         clearAllBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -330,29 +341,29 @@ public final class PortalLauncherActivity extends Activity {
         });
         toolbar.addView(clearAllBtn, pillMargins());
 
-        TextView stockHomeBtn = createActionPill("PS Portal 原生界面", COLOR_ACCENT_BLUE_BG, COLOR_CARD_FOCUSED);
+        TextView stockHomeBtn = createActionPill(getString(R.string.portal_home), COLOR_ACCENT_BLUE_BG, COLOR_CARD_FOCUSED);
         stockHomeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!PortalSystemHelper.launchStockHome(PortalLauncherActivity.this)) {
-                    showBanner("无法打开 PS Portal 原生界面", true);
+                    showBanner(getString(R.string.home_failed), true);
                 }
             }
         });
         toolbar.addView(stockHomeBtn, pillMargins());
 
-        TextView lockBtn = createActionPill("立即息屏", COLOR_CARD, COLOR_CARD_FOCUSED);
+        TextView lockBtn = createActionPill(getString(R.string.screen_off), COLOR_CARD, COLOR_CARD_FOCUSED);
         lockBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!PortalHotkeyService.lockScreen()) {
-                    showBanner("无障碍服务未连接，无法息屏", true);
+                    showBanner(getString(R.string.service_offline), true);
                 }
             }
         });
         toolbar.addView(lockBtn, pillMargins());
 
-        TextView refreshBtn = createActionPill("刷新列表", COLOR_CARD, COLOR_CARD_FOCUSED);
+        TextView refreshBtn = createActionPill(getString(R.string.refresh), COLOR_CARD, COLOR_CARD_FOCUSED);
         refreshBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -377,7 +388,7 @@ public final class PortalLauncherActivity extends Activity {
         bodyContent.setOrientation(LinearLayout.VERTICAL);
 
         // 3a. Live Running section
-        runningSectionTitle = createSectionTitle("正在运行");
+        runningSectionTitle = createSectionTitle(getString(R.string.running));
         bodyContent.addView(runningSectionTitle);
 
         HorizontalScrollView recentScroll = new HorizontalScrollView(this);
@@ -391,7 +402,7 @@ public final class PortalLauncherActivity extends Activity {
         bodyContent.addView(recentScroll);
 
         // 3b. All User Apps section
-        TextView appsTitle = createSectionTitle("全部应用");
+        TextView appsTitle = createSectionTitle(getString(R.string.all_apps));
         bodyContent.addView(appsTitle);
 
         appGridContainer = new LinearLayout(this);
@@ -405,7 +416,7 @@ public final class PortalLauncherActivity extends Activity {
 
         // 4. Bottom Controller Hint Bar
         TextView hints = new TextView(this);
-        hints.setText("十字键/摇杆 移动   •   ✕ 打开   •   长按或 □ 卸载应用   •   △ 清理全部后台   •   音量+ + 音量- 随时呼出");
+        hints.setText(getString(R.string.controls));
         hints.setTextColor(COLOR_TEXT_SECONDARY);
         hints.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hints.setGravity(Gravity.CENTER);
@@ -517,7 +528,7 @@ public final class PortalLauncherActivity extends Activity {
                 mainHandler.postDelayed(rediscoverTlsPortRunnable, 1200L);
             }
             if (showFeedback) {
-                showBanner("无线 ADB 正在重新检测端口...", false);
+                showBanner(getString(R.string.searching), false);
             }
             return;
         }
@@ -556,9 +567,9 @@ public final class PortalLauncherActivity extends Activity {
                         if (showFeedback) {
                             int runningCount = countRunningUserApps();
                             if (localAdbAuthorized) {
-                                showBanner("已刷新：当前有 " + runningCount + " 个第三方应用在后台运行", false);
+                                showBanner(getResources().getQuantityString(R.plurals.refresh_result, runningCount, runningCount), false);
                             } else {
-                                showBanner("端口已变动，正在自动重新检测无线 ADB...", false);
+                                showBanner(getString(R.string.port_changed), false);
                             }
                         }
                     }
@@ -587,8 +598,7 @@ public final class PortalLauncherActivity extends Activity {
         int badgeBg;
         int badgeText;
         if (wifiAdb && effectiveTlsPort > 0 && ip != null) {
-            statusText = "无线ADB  " + ip + ":" + effectiveTlsPort
-                    + (localAdbAuthorized ? "  •  已就绪" : "");
+            statusText = getString(R.string.adb_address, ip, effectiveTlsPort, localAdbAuthorized ? getString(R.string.ready) : "");
             badgeBg = Color.parseColor("#123524");
             badgeText = COLOR_ACCENT_GREEN;
         } else if (effectiveTcpPort > 0 && ip != null) {
@@ -596,15 +606,15 @@ public final class PortalLauncherActivity extends Activity {
             badgeBg = Color.parseColor("#123524");
             badgeText = COLOR_ACCENT_GREEN;
         } else if (wifiAdb && ip != null) {
-            statusText = "无线ADB已开  " + ip + " (等待端口)";
+            statusText = getString(R.string.waiting, ip);
             badgeBg = Color.parseColor("#1E3A5F");
             badgeText = COLOR_BORDER_FOCUSED;
         } else if (ip != null) {
-            statusText = "Wi-Fi  " + ip + "  •  无线ADB未开";
+            statusText = getString(R.string.wifi_ip, ip);
             badgeBg = COLOR_PANEL;
             badgeText = COLOR_TEXT_SECONDARY;
         } else {
-            statusText = "Wi-Fi 未连接";
+            statusText = getString(R.string.no_wifi);
             badgeBg = COLOR_PANEL;
             badgeText = COLOR_TEXT_SECONDARY;
         }
@@ -613,13 +623,13 @@ public final class PortalLauncherActivity extends Activity {
         adbStatusView.setTextColor(badgeText);
         adbStatusView.setBackground(makeRoundedRect(badgeBg, COLOR_BORDER, dp(1), dp(12)));
 
-        wifiAdbBtn.setText(wifiAdb ? "无线ADB: 开" : "无线ADB: 关");
+        wifiAdbBtn.setText(getString(R.string.adb_state, getString(wifiAdb ? R.string.on : R.string.off)));
 
         int timeoutMs = PortalSystemHelper.getScreenOffTimeoutMs(this);
-        timeoutBtn.setText("息屏: " + PortalSystemHelper.formatTimeout(timeoutMs));
+        timeoutBtn.setText(getString(R.string.timeout, PortalSystemHelper.formatTimeout(timeoutMs)));
 
         boolean domesticCaptive = PortalSystemHelper.isDomesticCaptivePortal(this);
-        captiveBtn.setText(domesticCaptive ? "联网校验: 国内" : "联网校验: 默认");
+        captiveBtn.setText(domesticCaptive ? getString(R.string.check_china) : getString(R.string.check_default));
 
         String storage = PortalSystemHelper.getStorageText();
         String battery = PortalSystemHelper.getBatteryText(this);
@@ -634,6 +644,7 @@ public final class PortalLauncherActivity extends Activity {
     private void populateRunningRow() {
         recentRow.removeAllViews();
 
+        boolean wirelessEnabled = PortalSystemHelper.isWifiAdbEnabled(this);
         List<PortalSystemHelper.AppEntry> runningUserApps = new ArrayList<>();
         if (localAdbAuthorized) {
             for (PortalSystemHelper.AppEntry entry : allUserApps) {
@@ -641,14 +652,20 @@ public final class PortalLauncherActivity extends Activity {
                     runningUserApps.add(entry);
                 }
             }
-            runningSectionTitle.setText("正在运行（" + runningUserApps.size() + " 个）");
+            runningSectionTitle.setText(getString(R.string.running_count, runningUserApps.size()));
         } else {
-            runningSectionTitle.setText("正在运行（等待本机无线 ADB 就绪...）");
+            runningSectionTitle.setText(wirelessEnabled ? R.string.running_wait : R.string.running);
         }
 
         if (runningUserApps.isEmpty()) {
             TextView emptyPill = new TextView(this);
-            emptyPill.setText(localAdbAuthorized ? "当前没有后台运行的第三方应用" : "开启无线 ADB 后自动显示真实后台运行应用");
+            if (localAdbAuthorized) {
+                emptyPill.setText(R.string.no_running);
+            } else if (!wirelessEnabled) {
+                emptyPill.setText(R.string.enable_running);
+            } else {
+                emptyPill.setText(getEffectiveTlsPort() > 0 ? R.string.authorize_running : R.string.searching);
+            }
             emptyPill.setTextColor(COLOR_TEXT_SECONDARY);
             emptyPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             emptyPill.setPadding(dp(16), dp(12), dp(16), dp(12));
@@ -720,7 +737,7 @@ public final class PortalLauncherActivity extends Activity {
 
             TextView sub = new TextView(this);
             String timeText = PortalSystemHelper.formatRelativeTime(entry.lastTimeUsed);
-            sub.setText(timeText.isEmpty() ? "● 运行中" : "● 运行中 · " + timeText);
+            sub.setText(timeText.isEmpty() ? getString(R.string.running_badge) : getString(R.string.running_when, timeText));
             sub.setTextColor(COLOR_ACCENT_GREEN);
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             sub.setSingleLine(true);
@@ -729,7 +746,7 @@ public final class PortalLauncherActivity extends Activity {
             launchArea.addView(textCol, textLp);
             card.addView(launchArea);
 
-            TextView stopBtn = createActionPill("停止", COLOR_ACCENT_RED_BG, COLOR_ACCENT_RED_BG_FOCUSED);
+            TextView stopBtn = createActionPill(getString(R.string.stop), COLOR_ACCENT_RED_BG, COLOR_ACCENT_RED_BG_FOCUSED);
             stopBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             stopBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
             stopBtn.setOnClickListener(new View.OnClickListener() {
@@ -754,7 +771,7 @@ public final class PortalLauncherActivity extends Activity {
         appGridContainer.removeAllViews();
         if (allUserApps.isEmpty()) {
             TextView empty = new TextView(this);
-            empty.setText("未找到第三方应用");
+            empty.setText(getString(R.string.no_apps));
             empty.setTextColor(COLOR_TEXT_SECONDARY);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             empty.setPadding(dp(8), dp(24), dp(8), dp(24));
@@ -864,7 +881,7 @@ public final class PortalLauncherActivity extends Activity {
 
         if (localAdbAuthorized && runningPackages.contains(entry.packageName)) {
             TextView runningBadge = new TextView(this);
-            runningBadge.setText("● 运行中");
+            runningBadge.setText(getString(R.string.running_badge));
             runningBadge.setTextColor(COLOR_ACCENT_GREEN);
             runningBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             runningBadge.setTypeface(Typeface.DEFAULT_BOLD);
@@ -893,14 +910,14 @@ public final class PortalLauncherActivity extends Activity {
 
     private void launchAppEntry(PortalSystemHelper.AppEntry entry) {
         if (!PortalSystemHelper.launchApp(this, entry)) {
-            showBanner("启动失败：" + entry.label, true);
+            showBanner(getString(R.string.launch_failed, entry.label), true);
         }
     }
 
     private void stopSingleApp(final PortalSystemHelper.AppEntry entry) {
         final int tlsPort = getEffectiveTlsPort();
         if (tlsPort <= 0) {
-            showBanner("请先开启无线 ADB 以停止后台应用", true);
+            showBanner(getString(R.string.enable_stop), true);
             return;
         }
         adbExecutor.execute(new Runnable() {
@@ -927,9 +944,9 @@ public final class PortalLauncherActivity extends Activity {
                             updateTopStatus();
                             populateRunningRow();
                             populateAppGrid();
-                            showBanner("已停止 " + entry.label, false);
+                            showBanner(getString(R.string.stopped, entry.label), false);
                         } else {
-                            showBanner("停止失败：" + (res.error != null ? res.error : "本机 ADB 未授权"), true);
+                            showBanner(getString(R.string.stop_failed, res.error != null ? res.error : getString(R.string.unauthorized)), true);
                         }
                     }
                 });
@@ -940,7 +957,7 @@ public final class PortalLauncherActivity extends Activity {
     private void stopAllApps() {
         final int tlsPort = getEffectiveTlsPort();
         if (tlsPort <= 0) {
-            showBanner("请先开启无线 ADB 以清理后台应用", true);
+            showBanner(getString(R.string.enable_stop), true);
             return;
         }
         final List<String> targets = new ArrayList<>();
@@ -950,7 +967,7 @@ public final class PortalLauncherActivity extends Activity {
             }
         }
         if (targets.isEmpty()) {
-            showBanner("当前没有正在后台运行的第三方应用", false);
+            showBanner(getString(R.string.no_running), false);
             return;
         }
         adbExecutor.execute(new Runnable() {
@@ -977,9 +994,9 @@ public final class PortalLauncherActivity extends Activity {
                             updateTopStatus();
                             populateRunningRow();
                             populateAppGrid();
-                            showBanner("已关闭 " + targets.size() + " 个后台应用", false);
+                            showBanner(getResources().getQuantityString(R.plurals.stop_result, targets.size(), targets.size()), false);
                         } else {
-                            showBanner("清理失败：" + (res.error != null ? res.error : "本机 ADB 未授权"), true);
+                            showBanner(getString(R.string.stop_all_failed, res.error != null ? res.error : getString(R.string.unauthorized)), true);
                         }
                     }
                 });
@@ -989,7 +1006,7 @@ public final class PortalLauncherActivity extends Activity {
 
     private void toggleWifiAdb() {
         if (!PortalSystemHelper.hasWriteSecureSettings(this)) {
-            showBanner("缺少 WRITE_SECURE_SETTINGS 授权，请用 ADB 执行 pm grant", true);
+            showBanner(getString(R.string.secure_permission), true);
             return;
         }
         boolean target = !PortalSystemHelper.isWifiAdbEnabled(this);
@@ -1001,7 +1018,7 @@ public final class PortalLauncherActivity extends Activity {
         }
         boolean ok = PortalSystemHelper.setWifiAdbEnabled(this, target);
         if (ok) {
-            showBanner(target ? "已开启无线 ADB，正在检测端口..." : "已关闭无线 ADB（且停止开机自启）", false);
+            showBanner(target ? getString(R.string.adb_enabled) : getString(R.string.adb_disabled), false);
             if (target) {
                 restartNsdDiscovery();
             }
@@ -1012,7 +1029,7 @@ public final class PortalLauncherActivity extends Activity {
                 }
             }, 1800L);
         } else {
-            showBanner("切换无线 ADB 失败", true);
+            showBanner(getString(R.string.adb_failed), true);
         }
         updateTopStatus();
         populateRunningRow();
@@ -1021,7 +1038,7 @@ public final class PortalLauncherActivity extends Activity {
 
     private void cycleScreenTimeout() {
         if (!PortalSystemHelper.hasWriteSettings(this)) {
-            showBanner("缺少 WRITE_SETTINGS 授权，请用 ADB 授予 appops WRITE_SETTINGS", true);
+            showBanner(getString(R.string.settings_permission), true);
             return;
         }
         int current = PortalSystemHelper.getScreenOffTimeoutMs(this);
@@ -1029,15 +1046,15 @@ public final class PortalLauncherActivity extends Activity {
         if (PortalSystemHelper.setScreenOffTimeoutMs(this, next)) {
             PortalPrefs.setPreferredScreenTimeoutMs(this, next);
             updateTopStatus();
-            showBanner("息屏时间已设为 " + PortalSystemHelper.formatTimeout(next) + "（重启后自动恢复）", false);
+            showBanner(getString(R.string.timeout_saved, PortalSystemHelper.formatTimeout(next)), false);
         } else {
-            showBanner("修改息屏时间失败", true);
+            showBanner(getString(R.string.timeout_failed), true);
         }
     }
 
     private void toggleCaptivePortal() {
         if (!PortalSystemHelper.hasWriteSecureSettings(this)) {
-            showBanner("缺少 WRITE_SECURE_SETTINGS 授权，请用 ADB 执行 pm grant", true);
+            showBanner(getString(R.string.secure_permission), true);
             return;
         }
         boolean targetDomestic = !PortalSystemHelper.isDomesticCaptivePortal(this);
@@ -1045,11 +1062,11 @@ public final class PortalLauncherActivity extends Activity {
             updateTopStatus();
             showBanner(
                     targetDomestic
-                            ? "已切换为国内 Wi-Fi 联网校验（重连 Wi-Fi 或重启后生效）"
-                            : "已恢复系统默认 Wi-Fi 联网校验",
+                            ? getString(R.string.china_enabled)
+                            : getString(R.string.default_restored),
                     false);
         } else {
-            showBanner("修改 Wi-Fi 联网校验失败", true);
+            showBanner(getString(R.string.check_failed), true);
         }
     }
 
@@ -1102,7 +1119,7 @@ public final class PortalLauncherActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView desc = new TextView(this);
-        desc.setText("卸载后将删除该应用及其本地数据，确认继续吗？");
+        desc.setText(getString(R.string.uninstall_message));
         desc.setTextColor(COLOR_TEXT_SECONDARY);
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         desc.setPadding(0, dp(16), 0, dp(20));
@@ -1112,7 +1129,7 @@ public final class PortalLauncherActivity extends Activity {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.END);
 
-        uninstallCancelBtn = createActionPill("取消", COLOR_CARD, COLOR_CARD_FOCUSED);
+        uninstallCancelBtn = createActionPill(getString(R.string.cancel), COLOR_CARD, COLOR_CARD_FOCUSED);
         uninstallCancelBtn.setPadding(dp(22), dp(10), dp(22), dp(10));
         uninstallCancelBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1122,7 +1139,7 @@ public final class PortalLauncherActivity extends Activity {
         });
         btnRow.addView(uninstallCancelBtn, pillMargins());
 
-        uninstallConfirmBtn = createActionPill("确认卸载", COLOR_ACCENT_RED_BG, COLOR_ACCENT_RED_BG_FOCUSED);
+        uninstallConfirmBtn = createActionPill(getString(R.string.uninstall), COLOR_ACCENT_RED_BG, COLOR_ACCENT_RED_BG_FOCUSED);
         uninstallConfirmBtn.setPadding(dp(22), dp(10), dp(22), dp(10));
         uninstallConfirmBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1154,10 +1171,10 @@ public final class PortalLauncherActivity extends Activity {
         uninstallIconSlot.addView(
                 createRoundedIconView(entry.icon, dp(48), dp(12)),
                 new FrameLayout.LayoutParams(dp(48), dp(48)));
-        uninstallTitleView.setText("卸载 " + entry.label + "？");
+        uninstallTitleView.setText(getString(R.string.uninstall_title, entry.label));
         uninstallSubView.setText(entry.packageName);
         uninstallConfirmBtn.setEnabled(true);
-        uninstallConfirmBtn.setText("确认卸载");
+        uninstallConfirmBtn.setText(getString(R.string.uninstall));
         uninstallOverlay.setVisibility(View.VISIBLE);
         uninstallCancelBtn.post(new Runnable() {
             @Override
@@ -1183,11 +1200,11 @@ public final class PortalLauncherActivity extends Activity {
         final int tlsPort = getEffectiveTlsPort();
         if (tlsPort <= 0) {
             hideUninstallModal();
-            showBanner("请先开启无线 ADB 以卸载应用", true);
+            showBanner(getString(R.string.enable_uninstall), true);
             return;
         }
         uninstallConfirmBtn.setEnabled(false);
-        uninstallConfirmBtn.setText("卸载中...");
+        uninstallConfirmBtn.setText(getString(R.string.uninstalling));
 
         adbExecutor.execute(new Runnable() {
             @Override
@@ -1204,12 +1221,12 @@ public final class PortalLauncherActivity extends Activity {
                         hideUninstallModal();
                         if (success) {
                             refreshAll(false);
-                            showBanner("已卸载 " + target.label, false);
+                            showBanner(getString(R.string.uninstalled, target.label), false);
                         } else {
                             String reason = (res.output != null && !res.output.trim().isEmpty())
                                     ? res.output.trim()
-                                    : (res.error != null ? res.error : "未知错误");
-                            showBanner("卸载失败：" + reason, true);
+                                    : (res.error != null ? res.error : getString(R.string.unknown_error));
+                            showBanner(getString(R.string.uninstall_failed, reason), true);
                         }
                     }
                 });
@@ -1259,8 +1276,7 @@ public final class PortalLauncherActivity extends Activity {
                         public void onServiceResolved(NsdServiceInfo si) {
                             InetAddress host = si.getHost();
                             int port = si.getPort();
-                            String localIp = PortalSystemHelper.getWifiIpAddress(PortalLauncherActivity.this);
-                            if (port > 0 && (host == null || localIp == null || localIp.equals(host.getHostAddress()))) {
+                            if (port > 0 && PortalSystemHelper.isLocalAddress(PortalLauncherActivity.this, host)) {
                                 boolean portChanged = (discoveredTlsPort != port);
                                 discoveredTlsPort = port;
                                 mainHandler.post(new Runnable() {

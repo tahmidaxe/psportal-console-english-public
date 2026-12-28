@@ -100,10 +100,10 @@ final class PortalSystemHelper {
         if (appOps == null) {
             return false;
         }
-        int mode = appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.getPackageName());
+        String op = AppOpsManager.OPSTR_GET_USAGE_STATS;
+        int mode = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+                ? appOps.unsafeCheckOpNoThrow(op, Process.myUid(), context.getPackageName())
+                : appOps.checkOpNoThrow(op, Process.myUid(), context.getPackageName());
         return mode == AppOpsManager.MODE_ALLOWED;
     }
 
@@ -380,10 +380,30 @@ final class PortalSystemHelper {
     }
 
     static String formatTimeout(int timeoutMs) {
-        if (timeoutMs < 60_000) {
-            return (timeoutMs / 1000) + "秒";
+        if (timeoutMs == Integer.MAX_VALUE) {
+            return "Never";
         }
-        return (timeoutMs / 60_000) + "分钟";
+        if (timeoutMs < 60_000) {
+            return (timeoutMs / 1000) + " sec";
+        }
+        return (timeoutMs / 60_000) + " min";
+    }
+
+    // mDNS may resolve the same device through Ethernet or IPv6 even when
+    // the status bar shows its Wi-Fi IPv4 address. ADB connects over loopback.
+    static boolean isLocalAddress(Context context, InetAddress address) {
+        if (address == null) {
+            return false;
+        }
+        if (address.isLoopbackAddress() || address.getHostAddress().equals(getWifiIpAddress(context))) {
+            return true;
+        }
+        try {
+            return NetworkInterface.getByInetAddress(address) != null;
+        } catch (java.net.SocketException | SecurityException e) {
+            Log.w(TAG, "Unable to check local network interfaces", e);
+            return false;
+        }
     }
 
     static String getWifiIpAddress(Context context) {
@@ -465,7 +485,7 @@ final class PortalSystemHelper {
             StatFs stat = new StatFs(dataDir.getPath());
             long availBytes = stat.getAvailableBytes();
             long totalBytes = stat.getTotalBytes();
-            return "存储 " + formatGigabytes(availBytes) + "/" + formatGigabytes(totalBytes) + " GB可用";
+            return formatGigabytes(availBytes) + "/" + formatGigabytes(totalBytes) + " GB free";
         } catch (Exception ignored) {
             return "";
         }
@@ -580,17 +600,17 @@ final class PortalSystemHelper {
         }
         long diffSec = Math.max(0L, (System.currentTimeMillis() - timestampMs) / 1000L);
         if (diffSec < 60L) {
-            return "刚刚";
+            return "Just now";
         }
         long diffMin = diffSec / 60L;
         if (diffMin < 60L) {
-            return diffMin + "分钟前";
+            return diffMin + " min ago";
         }
         long diffHour = diffMin / 60L;
         if (diffHour < 24L) {
-            return diffHour + "小时前";
+            return diffHour + " hr ago";
         }
-        return (diffHour / 24L) + "天前";
+        return diffHour < 48L ? "1 day ago" : (diffHour / 24L) + " days ago";
     }
 
     static boolean launchApp(Context context, AppEntry entry) {

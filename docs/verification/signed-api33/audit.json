@@ -1,0 +1,25 @@
+{
+  "result": "PASS",
+  "artifacts": [
+    {
+      "package": "cn.axi.psportal",
+      "file": "Portal-Console-English-Release.apk",
+      "sha256": "ca23c5e448f2e6fcfab0afd15f4377018e8705ad983a497f92d73a09bb66d3d5",
+      "version_name": "1.0.0",
+      "version_code": 1,
+      "label": "Portal Console",
+      "launcher": "cn.axi.psportal.PortalLauncherActivity",
+      "debuggable": false,
+      "test_only": false,
+      "streaming_abis": [],
+      "original_sha256": "11bbc7326c40ac226f2c54f58180b5b2ea3585ab2feb69abeea603e4ce36451b",
+      "identical_payload_entries": 12,
+      "zipalign_4": true,
+      "verified_signature_schemes": [
+        "v2",
+        "v3"
+      ],
+      "signer_sha256": "75ad914d93c4ae96850b44e901d009b6fd37f3e28959108fa0e03cd0e2c8af68"
+    }
+  ]
+}
