@@ -1,0 +1,24 @@
+{
+  "android": 13,
+  "api": 33,
+  "systemLocale": "zh-CN",
+  "apk_sha256": "1bcaea8d8f756fae673cf08c50801e4c1b26f088b5f0cc3f771290f79d261100",
+  "passed": true,
+  "checks": [
+    "Same-key 1.0.0 to 1.1.0 update preserved app installation and the 10-minute timeout",
+    "Installed APK SHA-256 matched the exact release artifact",
+    "The 1.1.0 launcher displayed in English with the system language set to Simplified Chinese",
+    "Quick Menu applied each screen timeout to Android",
+    "Wireless installer rejected a request without a valid session and returned its English page with one",
+    "Wireless installer rejected a non-APK upload",
+    "The installer showed the APK filename and package and respected a local decline",
+    "Wireless installer installed the generated test APK after explicit local approval",
+    "Closing the installer stopped its listener; reopening rejected the previous session",
+    "Install time, name, and recent-use sorting cycled; a chosen sort survived restart",
+    "Running and All apps headers were outside the scroll containers",
+    "Refresh, process stop, cancel uninstall, and app relaunch worked with Moonlight",
+    "The top-right swipe opened Quick Menu over Moonlight and dismissing it preserved the foreground app",
+    "Stop all stopped both emulator test apps and cleared their running cards",
+    "No Portal Console or Moonlight crash or ANR events appeared in the emulator logs"
+  ]
+}

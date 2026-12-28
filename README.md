@@ -6,6 +6,8 @@ Portal Console is a lightweight launcher and process manager for PlayStation Por
 - [Read the Android 13 verification report](docs/VERIFICATION.md)
 - [Install Moonlight (Axixi) English](https://github.com/tahmidaxe/moonlight-android-english-public/releases)
 
+![Portal Console 1.1.0 on the Android 13 test emulator](docs/verification/v1.1.0/01-home.png)
+
 ## First installation
 
 Use an existing authorized ADB connection to the intended Portal. Install the signed APK and grant the permissions needed for its controls. The secure settings grant lets Portal Console manage its accessibility service and wireless debugging. Usage access supports the running-app list, and write settings access supports display settings.
@@ -31,9 +33,9 @@ Open **Quick Menu** from the launcher or swipe left from the top-right edge in a
 
 ## Install an APK over the local network
 
-Connect the Portal and a browser device to the same trusted LAN. Enable and authorize the console’s loopback wireless ADB connection. Open **Install apps over Wi-Fi** in the launcher, scan the session QR code or enter the displayed address, and select an APK from a publisher you trust. Review the request on the Portal before accepting installation. Close the install screen when finished.
+Connect the Portal and a browser device to the same trusted LAN. Enable and authorize the console’s loopback wireless ADB connection. Select **Install app** to open **Install apps over Wi-Fi**. Scan the session QR code or enter the displayed address, then choose an APK from a publisher you trust. Check the file and Android package name on the Portal. Select **Approve install** to continue or **Decline** to discard the upload. Close the install screen when finished.
 
-The installer is available for the current session and uses plain HTTP on the LAN. Keep the QR code and browser address private. Android’s package signature rules apply to updates. Leave the upstream Wi-Fi validation setting at **Default** unless you specifically need the alternative. That option changes the connectivity check endpoints and disables HTTPS for those checks.
+The installer serves a fresh session link each time it opens and uses plain HTTP on the LAN. Keep the QR code and browser address private. Closing the panel or leaving the app ends the upload session. Android may finish an installation it has already accepted. Android’s package signature rules apply to updates. Leave the upstream Wi-Fi validation setting at **Default** unless you specifically need the alternative. That option changes the connectivity check endpoints and disables HTTPS for those checks.
 
 ## Build and sign
 
