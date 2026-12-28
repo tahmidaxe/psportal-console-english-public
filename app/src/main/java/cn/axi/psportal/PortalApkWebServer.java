@@ -1,6 +1,7 @@
 package cn.axi.psportal;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.util.Log;
 
 import java.io.BufferedInputStream;
@@ -11,27 +12,41 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Lightweight zero-dependency LAN HTTP server for uploading APK files from any phone/PC browser
  * and installing them silently via LocalAdbClient (`exec:cmd package install -r -S <size>`).
- * Starts on demand when the Install modal opens and shuts down immediately when closed.
+ * Opens only on the displayed LAN interface. Each open requires a fresh private URL.
+ * This local transport is HTTP and should be used only on a trusted LAN.
  */
 final class PortalApkWebServer {
     private static final String TAG = "PortalApkServer";
     private static final int START_PORT = 8088;
     private static final int MAX_PORT_TRIES = 10;
+    private static final int MAX_HTTP_HEADERS = 40;
+    private static final int MAX_HTTP_HEADER_BYTES = 16_384;
+    private static final int MAX_HTTP_WORKERS = 4;
+    private static final int MAX_HTTP_QUEUE = 8;
+    private static final long MAX_TEMP_FILE_AGE_MS = TimeUnit.DAYS.toMillis(1);
     private static final long MAX_APK_BYTES = 1024L * 1024L * 1024L; // 1 GiB safety cap
 
     interface TlsPortProvider {
@@ -40,6 +55,7 @@ final class PortalApkWebServer {
 
     interface Callback {
         void onStatusChanged(String statusText, boolean isError, boolean isSuccess);
+        boolean confirmInstall(String fileName, String packageName);
         void onAppInstalled(String fileName);
     }
 
@@ -49,10 +65,14 @@ final class PortalApkWebServer {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean busyInstalling = new AtomicBoolean(false);
 
-    private ServerSocket serverSocket;
+    private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
+
+    private volatile ServerSocket serverSocket;
     private ExecutorService workerPool;
     private Thread acceptThread;
     private int boundPort = -1;
+    private volatile String sessionPath = "";
+    private volatile String expectedOrigin = "";
 
     private volatile String statusJobId = "";
     private volatile String statusPhase = "idle";
@@ -65,19 +85,23 @@ final class PortalApkWebServer {
         this.callback = callback;
     }
 
-    synchronized int start() throws IOException {
+    synchronized int start(String host) throws IOException {
         if (running.get() && boundPort > 0) {
             return boundPort;
         }
         cleanupOldTempApks();
 
+        InetAddress address = InetAddress.getByName(host);
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isMulticastAddress()) {
+            throw new IOException("No LAN address is available for wireless install");
+        }
         IOException lastEx = null;
         for (int p = START_PORT; p < START_PORT + MAX_PORT_TRIES; p++) {
             ServerSocket ss = null;
             try {
                 ss = new ServerSocket();
                 ss.setReuseAddress(true);
-                ss.bind(new InetSocketAddress(p));
+                ss.bind(new InetSocketAddress(address, p));
                 serverSocket = ss;
                 boundPort = p;
                 break;
@@ -92,15 +116,20 @@ final class PortalApkWebServer {
             }
         }
         if (serverSocket == null) {
-            throw (lastEx != null ? lastEx : new IOException("无法绑定局域网端口"));
+            throw (lastEx != null ? lastEx : new IOException("Could not open a LAN port"));
         }
 
+        sessionPath = "/" + UUID.randomUUID().toString().replace("-", "") + "/";
+        expectedOrigin = "http://" + host + ":" + boundPort;
+        final ServerSocket listeningSocket = serverSocket;
         running.set(true);
-        workerPool = Executors.newCachedThreadPool();
+        workerPool = new ThreadPoolExecutor(
+                MAX_HTTP_WORKERS, MAX_HTTP_WORKERS, 0L, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(MAX_HTTP_QUEUE));
         acceptThread = new Thread(new Runnable() {
             @Override
             public void run() {
-                acceptLoop();
+                acceptLoop(listeningSocket);
             }
         }, "PortalApkWebAccept");
         acceptThread.setDaemon(true);
@@ -109,8 +138,18 @@ final class PortalApkWebServer {
         return boundPort;
     }
 
+    synchronized String getInstallUrl(String host, int port) {
+        String origin = "http://" + host + ":" + port;
+        if (!running.get() || !origin.equals(expectedOrigin)) {
+            throw new IllegalStateException("Wireless install is unavailable");
+        }
+        return origin + sessionPath;
+    }
+
     synchronized void stop() {
         running.set(false);
+        sessionPath = "";
+        expectedOrigin = "";
         boundPort = -1;
         if (serverSocket != null) {
             try {
@@ -119,39 +158,48 @@ final class PortalApkWebServer {
             }
             serverSocket = null;
         }
+        for (Socket client : clients) {
+            closeSocket(client);
+        }
+        clients.clear();
         if (workerPool != null) {
             workerPool.shutdownNow();
             workerPool = null;
         }
         acceptThread = null;
-        cleanupOldTempApks();
         Log.i(TAG, "LAN APK upload server stopped");
     }
 
-    private void acceptLoop() {
-        while (running.get()) {
-            final ServerSocket ss = serverSocket;
-            if (ss == null || ss.isClosed()) {
-                break;
-            }
+    private void acceptLoop(ServerSocket ss) {
+        while (!ss.isClosed()) {
             try {
                 final Socket client = ss.accept();
-                ExecutorService pool = workerPool;
-                if (pool != null && !pool.isShutdown()) {
-                    pool.execute(new Runnable() {
-                        @Override
-                        public void run() {
-                            handleClient(client);
-                        }
-                    });
-                } else {
-                    client.close();
+                synchronized (this) {
+                    if (serverSocket != ss || workerPool == null) {
+                        closeSocket(client);
+                        break;
+                    }
+                    clients.add(client);
+                    try {
+                        workerPool.execute(() -> handleClient(client));
+                    } catch (RejectedExecutionException ignored) {
+                        clients.remove(client);
+                        closeSocket(client);
+                    }
                 }
             } catch (IOException e) {
-                if (running.get()) {
+                if (!ss.isClosed()) {
                     Log.w(TAG, "Accept error", e);
                 }
+                break;
             }
+        }
+    }
+
+    private static void closeSocket(Socket client) {
+        try {
+            client.close();
+        } catch (IOException ignored) {
         }
     }
 
@@ -173,23 +221,44 @@ final class PortalApkWebServer {
             String method = parts[0].toUpperCase(Locale.US);
             String rawTarget = parts[1];
 
-            Map<String, String> headers = new HashMap<>();
-            String line;
-            while ((line = readLine(in)) != null && !line.isEmpty()) {
-                int colon = line.indexOf(':');
-                if (colon > 0) {
-                    headers.put(
-                            line.substring(0, colon).trim().toLowerCase(Locale.US),
-                            line.substring(colon + 1).trim());
-                }
-            }
-
             String path = rawTarget;
             String query = "";
             int qIdx = rawTarget.indexOf('?');
             if (qIdx >= 0) {
                 path = rawTarget.substring(0, qIdx);
                 query = rawTarget.substring(qIdx + 1);
+            }
+            String activePath = sessionPath;
+            int firstSlash = path.indexOf('/', 1);
+            if (activePath.isEmpty() || firstSlash < 0 || !MessageDigest.isEqual(
+                    activePath.getBytes(StandardCharsets.US_ASCII),
+                    path.substring(0, firstSlash + 1).getBytes(StandardCharsets.US_ASCII))) {
+                sendText(out, 403, "Forbidden", "text/plain; charset=utf-8",
+                        "Open the private install link shown on the PS Portal.");
+                return;
+            }
+            path = path.substring(firstSlash);
+
+            Map<String, String> headers = new HashMap<>();
+            int headerCount = 0;
+            int headerBytes = 0;
+            String line;
+            while ((line = readLine(in)) != null && !line.isEmpty()) {
+                headerBytes += line.length();
+                if (++headerCount > MAX_HTTP_HEADERS || headerBytes > MAX_HTTP_HEADER_BYTES) {
+                    sendText(out, 431, "Request Header Fields Too Large", "text/plain; charset=utf-8",
+                            "Request headers are too large.");
+                    return;
+                }
+                int colon = line.indexOf(':');
+                if (colon > 0) {
+                    String name = line.substring(0, colon).trim().toLowerCase(Locale.US);
+                    if ("content-length".equals(name) && headers.containsKey(name)) {
+                        sendText(out, 400, "Bad Request", "text/plain; charset=utf-8", "Invalid file size.");
+                        return;
+                    }
+                    headers.put(name, line.substring(colon + 1).trim());
+                }
             }
 
             if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) {
@@ -204,18 +273,25 @@ final class PortalApkWebServer {
                 sendText(out, 204, "No Content", "text/plain", "");
                 return;
             }
-            if ("OPTIONS".equals(method)) {
-                sendText(out, 204, "No Content", "text/plain", "");
-                return;
-            }
             if ("POST".equals(method) && "/upload".equals(path)) {
-                Log.i(TAG, "POST /upload " + query);
-                handleApkUpload(in, out, headers, query);
+                String origin = headers.get("origin");
+                if (origin != null && !expectedOrigin.equals(origin)) {
+                    sendJson(out, 403, false, "Open the install page directly on this device.");
+                    return;
+                }
+                if (!"application/octet-stream".equalsIgnoreCase(headers.get("content-type"))
+                        || headers.containsKey("transfer-encoding")) {
+                    sendJson(out, 415, false, "Send an APK using the install page.");
+                    return;
+                }
+                handleApkUpload(in, out, headers, query, activePath);
                 return;
             }
             sendText(out, 404, "Not Found", "text/plain; charset=utf-8", "Not Found");
-        } catch (Exception e) {
-            Log.d(TAG, "Client handler finished: " + e.getMessage());
+        } catch (IOException ignored) {
+            // Do not log request URLs or headers, which may contain the install token.
+        } finally {
+            clients.remove(socket);
         }
     }
 
@@ -223,9 +299,14 @@ final class PortalApkWebServer {
             BufferedInputStream in,
             OutputStream out,
             Map<String, String> headers,
-            String query) throws IOException {
+            String query,
+            String activePath) throws IOException {
+        if (!running.get() || !activePath.equals(sessionPath)) {
+            sendJson(out, 410, false, "The wireless install session has closed.");
+            return;
+        }
         if (!busyInstalling.compareAndSet(false, true)) {
-            sendJson(out, 409, false, "当前正在安装另一个应用，请稍候再试");
+            sendJson(out, 409, false, "Another app is being installed. Try again shortly.");
             return;
         }
         File tempApk = null;
@@ -245,7 +326,7 @@ final class PortalApkWebServer {
                 }
             }
             if (contentLength <= 0 || contentLength > MAX_APK_BYTES) {
-                sendJson(out, 400, false, "文件大小无效或超过限制");
+                sendJson(out, 400, false, "The file size is invalid or exceeds the 1 GiB limit.");
                 return;
             }
 
@@ -254,18 +335,18 @@ final class PortalApkWebServer {
                 fileName = "app.apk";
             }
             final String jobId = extractQueryParam(query, "id");
-            updateWebProgress(jobId, "receiving", 0, "正在接收 (0%)");
+            updateWebProgress(jobId, "receiving", 0, "Receiving (0%)");
 
             int tlsPort = tlsPortProvider != null ? tlsPortProvider.getEffectiveTlsPort() : -1;
             if (tlsPort <= 0) {
-                updateWebProgress(jobId, "error", 0, "无线 ADB 未就绪");
-                notifyStatus("无线 ADB 未就绪，无法安装 " + fileName, true, false);
-                sendJson(out, 503, false, "PS Portal 无线 ADB 尚未就绪，请先在快捷侧边栏开启无线 ADB");
+                updateWebProgress(jobId, "error", 0, "Wireless ADB is unavailable");
+                notifyStatus("Wireless ADB is unavailable. Could not install " + fileName, true, false);
+                sendJson(out, 503, false, "Turn on wireless ADB from the Quick Menu before installing an APK.");
                 return;
             }
 
-            tempApk = new File(appContext.getCacheDir(), "portal_upload_" + System.currentTimeMillis() + ".apk");
-            notifyStatus("正在接收 " + fileName + " (0%)", false, false);
+            tempApk = File.createTempFile("portal_upload_", ".apk", appContext.getCacheDir());
+            notifyStatus("Receiving " + fileName + " (0%)", false, false);
 
             byte[] buf = new byte[32 * 1024];
             long remaining = contentLength;
@@ -273,10 +354,13 @@ final class PortalApkWebServer {
             int lastPct = 0;
             try (FileOutputStream fos = new FileOutputStream(tempApk)) {
                 while (remaining > 0) {
+                    if (!running.get() || !activePath.equals(sessionPath)) {
+                        throw new IOException("The wireless install session has closed.");
+                    }
                     int toRead = (int) Math.min(buf.length, remaining);
                     int n = in.read(buf, 0, toRead);
                     if (n < 0) {
-                        throw new IOException("上传连接意外中断");
+                        throw new IOException("The upload connection closed unexpectedly");
                     }
                     fos.write(buf, 0, n);
                     remaining -= n;
@@ -284,22 +368,58 @@ final class PortalApkWebServer {
                     int pct = (int) ((received * 100L) / contentLength);
                     if (pct >= lastPct + 2 || pct == 100) {
                         lastPct = pct;
-                        updateWebProgress(jobId, "receiving", pct, "正在接收 (" + pct + "%)");
-                        notifyStatus("正在接收 " + fileName + " (" + pct + "%)", false, false);
+                        updateWebProgress(jobId, "receiving", pct, "Receiving (" + pct + "%)");
+                        notifyStatus("Receiving " + fileName + " (" + pct + "%)", false, false);
                     }
                 }
             }
 
             if (!isZipMagic(tempApk)) {
-                updateWebProgress(jobId, "error", 0, "文件不是有效的 APK");
-                notifyStatus("文件不是有效的 APK：" + fileName, true, false);
-                sendJson(out, 400, false, "文件不是有效的 APK 安装包（请确认后缀与文件完整性）");
+                updateWebProgress(jobId, "error", 0, "The file is not a valid APK");
+                notifyStatus("Invalid APK: " + fileName, true, false);
+                sendJson(out, 400, false, "The file is not a valid APK. Check the extension and try downloading it again.");
+                return;
+            }
+
+            if (!running.get() || !activePath.equals(sessionPath)) {
+                sendJson(out, 410, false, "The wireless install session has closed.");
+                return;
+            }
+
+            PackageInfo apk = appContext.getPackageManager().getPackageArchiveInfo(tempApk.getPath(), 0);
+            if (apk == null || apk.packageName == null) {
+                updateWebProgress(jobId, "error", 0, "Android could not read the APK");
+                sendJson(out, 400, false, "Android could not read the APK. The file may be damaged.");
+                return;
+            }
+
+            updateWebProgress(jobId, "confirming", 0, "Approve this APK on the PS Portal to continue.");
+            if (callback == null || !callback.confirmInstall(fileName, apk.packageName)) {
+                if (activePath.equals(sessionPath)) {
+                    String message = "The PS Portal did not approve installation.";
+                    updateWebProgress(jobId, "error", 0, message);
+                    notifyStatus(message, true, false);
+                    sendJson(out, 403, false, message);
+                }
+                return;
+            }
+
+            if (!running.get() || !activePath.equals(sessionPath)) {
+                return;
+            }
+            // Discovery and authorization can change while waiting for confirmation.
+            tlsPort = tlsPortProvider != null ? tlsPortProvider.getEffectiveTlsPort() : -1;
+            if (tlsPort <= 0) {
+                String message = "Wireless ADB is no longer available.";
+                updateWebProgress(jobId, "error", 0, message);
+                notifyStatus(message, true, false);
+                sendJson(out, 503, false, message);
                 return;
             }
 
             final String displayFile = fileName;
-            updateWebProgress(jobId, "installing", 0, "正在推送安装 (0%)");
-            notifyStatus("正在静默安装 " + displayFile + " (0%)", false, false);
+            updateWebProgress(jobId, "installing", 0, "Installing (0%)");
+            notifyStatus("Installing " + displayFile + " (0%)", false, false);
             LocalAdbClient.ShellResult res = LocalAdbClient.installApkFile(
                     appContext,
                     tlsPort,
@@ -309,37 +429,43 @@ final class PortalApkWebServer {
 
                         @Override
                         public void onInstallProgress(int percent) {
-                            if (percent >= prev + 3 || percent >= 99) {
+                            if (activePath.equals(sessionPath) && (percent >= prev + 3 || percent >= 99)) {
                                 prev = percent;
                                 String shortText = percent >= 99
-                                        ? "正在校验并写入系统..."
-                                        : ("正在推送安装 (" + percent + "%)");
+                                        ? "Android is verifying the APK and completing installation…"
+                                        : ("Installing (" + percent + "%)");
                                 String portalText = percent >= 99
-                                        ? ("正在校验并写入 " + displayFile + "...")
-                                        : ("正在推送安装 " + displayFile + " (" + percent + "%)");
+                                        ? ("Verifying and installing " + displayFile + "...")
+                                        : ("Installing " + displayFile + " (" + percent + "%)");
                                 updateWebProgress(jobId, percent >= 99 ? "committing" : "installing", percent, shortText);
                                 notifyStatus(portalText, false, false);
                             }
                         }
                     });
 
+            if (!activePath.equals(sessionPath)) {
+                return;
+            }
             if (res.ok) {
-                updateWebProgress(jobId, "done", 100, "安装成功");
-                notifyStatus("✓ " + displayFile + " 安装成功！可继续上传下一个 APK", false, true);
+                updateWebProgress(jobId, "done", 100, "Installed successfully");
+                notifyStatus("✓ " + displayFile + " installed. You can upload another APK.", false, true);
                 if (callback != null) {
                     callback.onAppInstalled(displayFile);
                 }
-                sendJson(out, 200, true, "安装成功");
+                sendJson(out, 200, true, "Installed successfully");
             } else {
                 String reason = simplifyInstallError(res.error);
                 updateWebProgress(jobId, "error", 0, reason);
-                notifyStatus("✕ 安装失败：" + reason, true, false);
-                sendJson(out, 500, false, "安装失败：" + reason);
+                notifyStatus("✕ Installation failed: " + reason, true, false);
+                sendJson(out, 500, false, "Installation failed: " + reason);
             }
         } catch (Exception e) {
-            String msg = e.getMessage() != null ? e.getMessage() : "传输失败";
+            if (!activePath.equals(sessionPath)) {
+                return;
+            }
+            String msg = e.getMessage() != null ? e.getMessage() : "Transfer failed";
             updateWebProgress(statusJobId, "error", 0, msg);
-            notifyStatus("✕ 上传中断：" + msg, true, false);
+            notifyStatus("✕ Upload interrupted: " + msg, true, false);
             try {
                 sendJson(out, 500, false, msg);
             } catch (IOException ignored) {
@@ -400,7 +526,9 @@ final class PortalApkWebServer {
             return;
         }
         for (File f : files) {
-            if (f != null && f.isFile() && f.getName().startsWith("portal_upload_") && f.getName().endsWith(".apk")) {
+            if (f != null && f.isFile() && f.getName().startsWith("portal_upload_")
+                    && f.getName().endsWith(".apk")
+                    && System.currentTimeMillis() - f.lastModified() > MAX_TEMP_FILE_AGE_MS) {
                 //noinspection ResultOfMethodCallIgnored
                 f.delete();
             }
@@ -422,23 +550,23 @@ final class PortalApkWebServer {
 
     private static String simplifyInstallError(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
-            return "未知错误";
+            return "Unknown error";
         }
         String s = raw.trim();
         if (s.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE")) {
-            return "签名冲突，请先卸载旧版本再安装";
+            return "The installed app uses a different signing key. Back up its data before replacing it.";
         }
         if (s.contains("INSTALL_FAILED_VERSION_DOWNGRADE")) {
-            return "安装包版本低于已安装版本";
+            return "A newer version of the app is already installed";
         }
         if (s.contains("INSTALL_FAILED_NO_MATCHING_ABIS")) {
-            return "CPU 架构不兼容（非 arm64/armeabi）";
+            return "This APK does not support the device architecture";
         }
         if (s.contains("INSTALL_FAILED_INSUFFICIENT_STORAGE")) {
-            return "PS Portal 存储空间不足";
+            return "Not enough free space on the PS Portal";
         }
         if (s.contains("INSTALL_PARSE_FAILED")) {
-            return "APK 解析失败，安装包可能已损坏";
+            return "Android could not read the APK. The file may be damaged.";
         }
         return s.length() > 120 ? s.substring(0, 120) : s;
     }
@@ -470,7 +598,8 @@ final class PortalApkWebServer {
         if (slash >= 0) {
             name = name.substring(slash + 1);
         }
-        return name.trim();
+        name = name.replaceAll("[\\p{Cc}\\p{Cf}]", "").trim();
+        return name.length() <= 120 ? name : name.substring(0, 120);
     }
 
     private static String readLine(InputStream in) throws IOException {
@@ -511,6 +640,10 @@ final class PortalApkWebServer {
                 + "Content-Type: " + contentType + "\r\n"
                 + "Content-Length: " + payload.length + "\r\n"
                 + "Cache-Control: no-store\r\n"
+                + "Referrer-Policy: no-referrer\r\n"
+                + "X-Content-Type-Options: nosniff\r\n"
+                + "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; "
+                + "style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'\r\n"
                 + "Connection: close\r\n\r\n";
         out.write(header.getBytes(StandardCharsets.US_ASCII));
         if (payload.length > 0) {
@@ -521,11 +654,11 @@ final class PortalApkWebServer {
 
     private static String buildUploadHtml() {
         return "<!doctype html>\n"
-                + "<html lang=\"zh-CN\">\n"
+                + "<html lang=\"en\">\n"
                 + "<head>\n"
                 + "<meta charset=\"utf-8\">\n"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\">\n"
-                + "<title>Portal 控制台 · 无线安装应用</title>\n"
+                + "<title>Portal Console · Wireless APK install</title>\n"
                 + "<style>\n"
                 + "*{box-sizing:border-box;margin:0;padding:0}\n"
                 + "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;"
@@ -562,14 +695,14 @@ final class PortalApkWebServer {
                 + "</head>\n"
                 + "<body>\n"
                 + "<div class=\"card\">\n"
-                + "  <h1>Portal 控制台 · 无线安装应用</h1>\n"
-                + "  <p class=\"sub\">选择或拖入 .apk 安装包，上传后将通过本机 ADB 自动静默安装到 PS Portal。</p>\n"
+                + "  <h1>Portal Console · Wireless APK install</h1>\n"
+                + "  <p class=\"sub\">Choose or drop APK files, then approve each installation on your PS Portal. Use this page only on a trusted local network.</p>\n"
                 + "  <label class=\"drop\" id=\"drop\" for=\"picker\">\n"
                 + "    <div class=\"drop-icon\">＋</div>\n"
-                + "    <div class=\"drop-title\">点击选择 APK 安装包</div>\n"
-                + "    <div class=\"drop-hint\">支持多选连续安装 · 装完自动清理临时文件</div>\n"
+                + "    <div class=\"drop-title\">Choose APK files</div>\n"
+                + "    <div class=\"drop-hint\">APKs install in order. Temporary files are removed after each installation.</div>\n"
                 + "  </label>\n"
-                + "  <input id=\"picker\" type=\"file\" multiple>\n"
+                + "  <input id=\"picker\" type=\"file\" accept=\".apk,application/vnd.android.package-archive\" multiple>\n"
                 + "  <div class=\"list\" id=\"list\"></div>\n"
                 + "</div>\n"
                 + "<script>\n"
@@ -582,45 +715,46 @@ final class PortalApkWebServer {
                 + "function fmtSize(b){return b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';}\n"
                 + "function enqueue(files){for(const f of Array.from(files||[])){const ui=makeRow(f.name,f.size);list.prepend(ui.box);queue.push({file:f,st:ui.st,fill:ui.fill});}runNext();}\n"
                 + "function makeRow(name,size){const box=document.createElement('div');box.className='item';"
-                + "box.innerHTML='<div class=\"row\"><div class=\"meta\"><span class=\"name\"></span><span class=\"size\"></span></div><span class=\"st\">排队中...</span></div>"
+                + "box.innerHTML='<div class=\"row\"><div class=\"meta\"><span class=\"name\"></span><span class=\"size\"></span></div><span class=\"st\">Queued…</span></div>"
                 + "<div class=\"bar\"><div class=\"fill\"></div></div>';"
                 + "box.querySelector('.name').textContent=name;box.querySelector('.size').textContent=fmtSize(size);"
                 + "return{box:box,st:box.querySelector('.st'),fill:box.querySelector('.fill')};}\n"
                 + "function runNext(){if(running||!queue.length)return;running=true;const job=queue.shift();"
                 + "uploadOne(job).catch(err=>{job.fill.classList.add('err');job.st.className='st err';"
-                + "job.st.textContent='✕ '+(err&&err.message?err.message:'上传失败');}).finally(()=>{running=false;runNext();});}\n"
+                + "job.st.textContent='✕ '+(err&&err.message?err.message:'Upload failed');}).finally(()=>{running=false;runNext();});}\n"
                 + "function uploadOne(job){return new Promise(resolve=>{\n"
                 + "  const id='j'+(++seq)+'_'+Date.now();\n"
                 + "  let uploadDone=false,finished=false,pollTimer=null;\n"
-                + "  job.st.textContent='开始上传...';job.fill.style.width='2%';\n"
+                + "  job.st.textContent='Starting upload…';job.fill.style.width='2%';\n"
                 + "  function poll(){\n"
                 + "    if(finished)return;\n"
-                + "    fetch('/status?id='+encodeURIComponent(id),{cache:'no-store'}).then(r=>r.json()).then(s=>{\n"
+                + "    fetch('status?id='+encodeURIComponent(id),{cache:'no-store'}).then(r=>r.json()).then(s=>{\n"
                 + "      if(finished||!s||!s.matched)return;\n"
                 + "      if(s.phase==='receiving'&&!uploadDone){\n"
                 + "        const w=Math.max(2,Math.round(s.percent*0.5));\n"
-                + "        job.fill.style.width=w+'%';job.st.textContent='上传中 '+s.percent+'%';\n"
+                + "        job.fill.style.width=w+'%';job.st.textContent='Uploading '+s.percent+'%';\n"
+                + "      }else if(s.phase==='confirming'){job.st.textContent=s.text;\n"
                 + "      }else if(s.phase==='installing'){\n"
                 + "        const w=50+Math.round(s.percent*0.44);\n"
-                + "        job.fill.classList.remove('pulse');job.fill.style.width=w+'%';job.st.textContent=s.text||('安装中 '+s.percent+'%');\n"
+                + "        job.fill.classList.remove('pulse');job.fill.style.width=w+'%';job.st.textContent=s.text||('Installing '+s.percent+'%');\n"
                 + "      }else if(s.phase==='committing'){\n"
-                + "        job.fill.style.width='96%';job.fill.classList.add('pulse');job.st.textContent=s.text||'正在校验并写入系统...';\n"
+                + "        job.fill.style.width='96%';job.fill.classList.add('pulse');job.st.textContent=s.text||'Android is verifying the APK and completing installation…';\n"
                 + "      }\n"
                 + "    }).catch(()=>{});\n"
                 + "  }\n"
                 + "  pollTimer=setInterval(poll,300);\n"
                 + "  const xhr=new XMLHttpRequest();\n"
-                + "  xhr.open('POST','/upload?id='+encodeURIComponent(id)+'&name='+encodeURIComponent(job.file.name));\n"
+                + "  xhr.open('POST','upload?id='+encodeURIComponent(id)+'&name='+encodeURIComponent(job.file.name));\n"
                 + "  xhr.setRequestHeader('Content-Type','application/octet-stream');\n"
                 + "  xhr.upload.onprogress=e=>{if(e.lengthComputable&&!finished){const p=Math.round(e.loaded*100/e.total);"
-                + "    if(p<100){job.fill.style.width=Math.max(2,Math.round(p*0.5))+'%';job.st.textContent='上传中 '+p+'%';}"
-                + "    else{uploadDone=true;job.fill.style.width='50%';job.st.textContent='已上传，正在推送安装...';poll();}}};\n"
+                + "    if(p<100){job.fill.style.width=Math.max(2,Math.round(p*0.5))+'%';job.st.textContent='Uploading '+p+'%';}"
+                + "    else{uploadDone=true;job.fill.style.width='50%';job.st.textContent='Upload complete. Waiting for approval…';poll();}}};\n"
                 + "  function finish(ok,msg){if(finished)return;finished=true;if(pollTimer)clearInterval(pollTimer);"
                 + "    job.fill.classList.remove('pulse');job.fill.style.width='100%';job.fill.classList.add(ok?'ok':'err');"
-                + "    job.st.className='st '+(ok?'ok':'err');job.st.textContent=ok?'✓ 安装成功':('✕ '+msg);resolve();}\n"
-                + "  xhr.onload=()=>{let ok=false,msg='服务器无响应';try{const j=JSON.parse(xhr.responseText);ok=!!j.ok;msg=j.message||msg;}catch(_){}"
+                + "    job.st.className='st '+(ok?'ok':'err');job.st.textContent=ok?'✓ Installed successfully':('✕ '+msg);resolve();}\n"
+                + "  xhr.onload=()=>{let ok=false,msg='The server did not respond';try{const j=JSON.parse(xhr.responseText);ok=!!j.ok;msg=j.message||msg;}catch(_){}"
                 + "    finish(ok,msg);};\n"
-                + "  xhr.onerror=()=>finish(false,'网络连接中断');\n"
+                + "  xhr.onerror=()=>finish(false,'The network connection was interrupted');\n"
                 + "  xhr.send(job.file);\n"
                 + "});}\n"
                 + "</script>\n"

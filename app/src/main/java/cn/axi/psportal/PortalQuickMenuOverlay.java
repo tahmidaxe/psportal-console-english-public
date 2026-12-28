@@ -505,7 +505,7 @@ final class PortalQuickMenuOverlay {
         cards.addView(volumeCard, cardMargins());
 
         // Card 3: Portal Console shortcut (shown when currently in another app like RemoteLight/Moonlight)
-        consoleRow = createActionCard(PsIconView.ICON_GRID, "Portal 控制台", null, new View.OnClickListener() {
+        consoleRow = createActionCard(PsIconView.ICON_GRID, "Portal Console", null, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dismissImmediate();
@@ -517,7 +517,7 @@ final class PortalQuickMenuOverlay {
         // Card 4: Wireless ADB toggle
         LinearLayout wifiAdbCard = createActionCardWithValue(
                 PsIconView.ICON_ADB,
-                "无线 ADB",
+                "Wireless ADB",
                 COLOR_ACCENT_GREEN,
                 new View.OnClickListener() {
                     @Override
@@ -535,7 +535,7 @@ final class PortalQuickMenuOverlay {
         // Card 5: Screen timeout toggle
         LinearLayout timeoutCard = createActionCardWithValue(
                 PsIconView.ICON_CLOCK,
-                "息屏时长",
+                "Screen timeout",
                 COLOR_ACCENT_BLUE,
                 new View.OnClickListener() {
                     @Override
@@ -554,7 +554,7 @@ final class PortalQuickMenuOverlay {
         // Card 6: Domestic Captive Portal toggle
         LinearLayout captiveCard = createActionCardWithValue(
                 PsIconView.ICON_GLOBE,
-                "联网校验",
+                "Wi-Fi check",
                 COLOR_ACCENT_GREEN,
                 new View.OnClickListener() {
                     @Override
@@ -568,7 +568,7 @@ final class PortalQuickMenuOverlay {
         cards.addView(captiveCard, cardMargins());
 
         // Card 7: Sleep / Lock screen
-        View lockCard = createActionCard(PsIconView.ICON_POWER, "立即息屏", null, new View.OnClickListener() {
+        View lockCard = createActionCard(PsIconView.ICON_POWER, "Screen off", null, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dismissImmediate();
@@ -582,8 +582,8 @@ final class PortalQuickMenuOverlay {
         });
         cards.addView(lockCard, cardMargins());
 
-        // Card 8: Native PS Portal UI / Settings (aligned with native Gear "设定" card)
-        View nativeCard = createActionCard(PsIconView.ICON_GEAR, "设定 / 原生界面", null, new View.OnClickListener() {
+        // Card 8: Native PS Portal UI / Settings (matches the native Settings card)
+        View nativeCard = createActionCard(PsIconView.ICON_GEAR, "Settings / PS Portal Home", null, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dismissImmediate();
@@ -593,7 +593,7 @@ final class PortalQuickMenuOverlay {
         cards.addView(nativeCard, cardMargins());
 
         // Card 9 (Bottom): Standalone Android Back button — keeps sidebar open for consecutive backs
-        View backCard = createActionCard(PsIconView.ICON_BACK, "系统返回键", null, new View.OnClickListener() {
+        View backCard = createActionCard(PsIconView.ICON_BACK, "System Back", null, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dispatchBackToUnderlyingApp();
@@ -610,7 +610,7 @@ final class PortalQuickMenuOverlay {
 
         // 3. Subtle bottom hint
         TextView hint = new TextView(themedContext);
-        hint.setText("右滑或按 ○ 关闭  •  方向键左右调节滑块");
+        hint.setText("Swipe right or press ○ to close  •  Use Left and Right to adjust sliders");
         hint.setTextColor(COLOR_TEXT_MUTED);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         hint.setGravity(Gravity.CENTER);
@@ -787,7 +787,7 @@ final class PortalQuickMenuOverlay {
 
         if (wifiAdbValueView != null) {
             boolean wifiAdb = PortalSystemHelper.isWifiAdbEnabled(service);
-            wifiAdbValueView.setText(wifiAdb ? "开" : "关");
+            wifiAdbValueView.setText(wifiAdb ? "On" : "Off");
             wifiAdbValueView.setTextColor(wifiAdb ? COLOR_ACCENT_GREEN : COLOR_TEXT_MUTED);
         }
         if (timeoutValueView != null) {
@@ -796,7 +796,7 @@ final class PortalQuickMenuOverlay {
         }
         if (captiveValueView != null) {
             boolean domestic = PortalSystemHelper.isDomesticCaptivePortal(service);
-            captiveValueView.setText(domestic ? "国内" : "默认");
+            captiveValueView.setText(domestic ? "China" : "Default");
             captiveValueView.setTextColor(domestic ? COLOR_ACCENT_GREEN : COLOR_TEXT_MUTED);
         }
     }

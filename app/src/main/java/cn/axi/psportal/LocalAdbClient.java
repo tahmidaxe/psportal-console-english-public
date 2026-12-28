@@ -136,7 +136,7 @@ final class LocalAdbClient {
 
     static ShellResult runShellViaTls(Context context, int tlsPort, String shellCommand) {
         if (tlsPort <= 0) {
-            return new ShellResult(false, "", "无线 ADB 端口未就绪");
+            return new ShellResult(false, "", context.getString(R.string.no_port));
         }
         try {
             LocalAdbKeyStore ks = LocalAdbKeyStore.loadOrCreate(context);
@@ -166,13 +166,13 @@ final class LocalAdbClient {
                     in = new DataInputStream(ssl.getInputStream());
                     AdbPacket tlsCnxn = readPacket(in);
                     if (tlsCnxn.cmd != A_CNXN) {
-                        return new ShellResult(false, "", "TLS 握手后未收到 CNXN (cmd=0x" + Integer.toHexString(tlsCnxn.cmd) + ")");
+                        return new ShellResult(false, "", context.getString(R.string.no_cnxn, tlsCnxn.cmd));
                     }
                 } else if (firstReply.cmd == A_CNXN) {
                     out = plainOut;
                     in = plainIn;
                 } else {
-                    return new ShellResult(false, "", "本地无线 ADB 未授权或握手失败 (cmd=0x" + Integer.toHexString(firstReply.cmd) + ")");
+                    return new ShellResult(false, "", context.getString(R.string.no_handshake, firstReply.cmd));
                 }
 
                 int localId = 1;
@@ -245,17 +245,17 @@ final class LocalAdbClient {
 
     static ShellResult forceStopPackage(Context context, int tlsPort, String packageName) {
         if (!isSafePackageName(packageName)) {
-            return new ShellResult(false, "", "非法包名");
+            return new ShellResult(false, "", context.getString(R.string.invalid_package));
         }
         return runShellViaTls(context, tlsPort, "am force-stop " + packageName);
     }
 
     static ShellResult uninstallPackage(Context context, int tlsPort, String packageName) {
         if (!isSafePackageName(packageName)) {
-            return new ShellResult(false, "", "非法包名");
+            return new ShellResult(false, "", context.getString(R.string.invalid_package));
         }
         if (packageName.equals(context.getPackageName())) {
-            return new ShellResult(false, "", "不能卸载控制台自身");
+            return new ShellResult(false, "", context.getString(R.string.self_uninstall));
         }
         return runShellViaTls(context, tlsPort, "pm uninstall " + packageName);
     }
@@ -271,10 +271,10 @@ final class LocalAdbClient {
             File apkFile,
             InstallProgressListener progressListener) {
         if (tlsPort <= 0) {
-            return new ShellResult(false, "", "无线 ADB 端口未就绪");
+            return new ShellResult(false, "", context.getString(R.string.no_port));
         }
         if (apkFile == null || !apkFile.exists() || apkFile.length() <= 0) {
-            return new ShellResult(false, "", "安装包文件无效");
+            return new ShellResult(false, "", "The APK file is invalid");
         }
         final long totalBytes = apkFile.length();
         try {
@@ -305,7 +305,7 @@ final class LocalAdbClient {
                     in = new DataInputStream(ssl.getInputStream());
                     AdbPacket tlsCnxn = readPacket(in);
                     if (tlsCnxn.cmd != A_CNXN) {
-                        return new ShellResult(false, "", "TLS 握手失败 (cmd=0x" + Integer.toHexString(tlsCnxn.cmd) + ")");
+                        return new ShellResult(false, "", context.getString(R.string.no_cnxn, tlsCnxn.cmd));
                     }
                     peerMaxData = tlsCnxn.arg1;
                 } else if (firstReply.cmd == A_CNXN) {
@@ -313,7 +313,7 @@ final class LocalAdbClient {
                     in = plainIn;
                     peerMaxData = firstReply.arg1;
                 } else {
-                    return new ShellResult(false, "", "本地无线 ADB 未授权或握手失败");
+                    return new ShellResult(false, "", context.getString(R.string.no_handshake, firstReply.cmd));
                 }
 
                 int chunkCap = Math.min(64 * 1024, Math.max(4096, peerMaxData > 0 ? peerMaxData : 64 * 1024));
@@ -328,7 +328,7 @@ final class LocalAdbClient {
                     if (pkt.cmd == A_OKAY && pkt.arg1 == localId) {
                         remoteId = pkt.arg0;
                     } else if (pkt.cmd == A_CLSE && pkt.arg1 == localId) {
-                        return new ShellResult(false, "", "安装通道被系统关闭");
+                        return new ShellResult(false, "", "Android closed the installation channel");
                     }
                 }
 
@@ -408,7 +408,7 @@ final class LocalAdbClient {
                 }
                 String output = captured.toString("UTF-8").trim();
                 boolean success = output.contains("Success");
-                return new ShellResult(success, output, success ? null : (output.isEmpty() ? "安装无响应" : output));
+                return new ShellResult(success, output, success ? null : (output.isEmpty() ? "Android did not return an installation result" : output));
             }
         } catch (Exception e) {
             Log.w(TAG, "Local ADB-TLS APK install failed (port=" + tlsPort + ")", e);

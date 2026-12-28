@@ -283,6 +283,7 @@ final class LiquidGlassDrawable extends Drawable {
         return PixelFormat.TRANSLUCENT;
     }
 
+    @android.annotation.TargetApi(Build.VERSION_CODES.TIRAMISU)
     private static final class SimpleAgslDrawable extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RuntimeShader shader;

@@ -59,12 +59,12 @@ final class PortalPrefs {
     static String getAppSortLabel(int sortMode) {
         switch (sortMode) {
             case APP_SORT_INSTALL_TIME:
-                return "安装时间";
+                return "Install time";
             case APP_SORT_NAME:
-                return "名称";
+                return "Name";
             case APP_SORT_RECENT:
             default:
-                return "最近使用";
+                return "Recently used";
         }
     }
 }
